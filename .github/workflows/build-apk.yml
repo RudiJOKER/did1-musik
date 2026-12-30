@@ -1,0 +1,85 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Prepare Capacitor app from index.html
+        run: |
+          mkdir -p www
+          cp index.html www/index.html
+          npm init -y
+          npm install @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
+          npx cap init "Did1 Musik" "id.web.did1.musik" --web-dir=www
+          npx cap add android
+          npx cap sync android
+
+      - name: Apply app icon and version
+        run: |
+          python3 - <<'PY'
+          import base64, re, pathlib
+          html = pathlib.Path("index.html").read_text(encoding="utf-8", errors="ignore")
+          m = re.search(r'apple-touch-icon" href="data:image/png;base64,([^"]+)"', html)
+          if m:
+              icon = base64.b64decode(m.group(1))
+              for p in pathlib.Path("android/app/src/main/res").glob("mipmap-*/ic_launcher*.png"):
+                  p.write_bytes(icon)
+                  print("icon ->", p)
+          PY
+          VERSION=$(grep -oE 'v[0-9]+\.[0-9]+' index.html | head -1 | tr -d v)
+          VERSION=${VERSION:-1.0}
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          sed -i "s/versionCode 1/versionCode $((100 + GITHUB_RUN_NUMBER))/" android/app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/Did1-Musik-v${APP_VERSION}.apk"
+          ls -lh dist/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Did1-Musik-APK
+          path: dist/*.apk
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-v${APP_VERSION}-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist/*.apk \
+            --title "Did1 Musik v${APP_VERSION} (APK)" \
+            --notes "APK Android Did1 Musik v${APP_VERSION}, dibangun otomatis dari index.html terbaru (commit ${GITHUB_SHA}). Unduh file .apk di bawah, lalu izinkan instalasi dari sumber tidak dikenal bila diminta." \
+            --target "$GITHUB_SHA"
