@@ -35,56 +35,79 @@ jobs:
           mkdir -p www
           cp index.html www/index.html
           npm init -y
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init "Did1 Musik" id.web.did1.musik --web-dir www
+          npm install @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
+          npx cap init "Did1 Musik" "id.web.did1.musik" --web-dir=www
           npx cap add android
           npx cap sync android
 
-      - name: Generate app icon from logo in index.html
+      - name: Generate app icon and set version from index.html
         run: |
-          pip install Pillow --quiet
           python3 - <<'PY'
-          import base64, io, re, os
-          from PIL import Image
-          html = open('index.html', encoding='utf-8').read()
-          m = re.search(r'<img src="data:image/[^;]+;base64,([^"]+)" alt="Did1 Musik"', html)
-          assert m, 'logo not found in index.html'
-          logo = Image.open(io.BytesIO(base64.b64decode(m.group(1)))).convert('RGBA')
-          sizes = {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}
-          res = 'android/app/src/main/res'
-          for dens, size in sizes.items():
-              d = f'{res}/mipmap-{dens}'
-              os.makedirs(d, exist_ok=True)
-              img = logo.resize((size, size), Image.LANCZOS)
-              img.save(f'{d}/ic_launcher.png')
-              img.save(f'{d}/ic_launcher_round.png')
-              fg = Image.new('RGBA', (size, size), (0,0,0,0))
-              inner = logo.resize((int(size*0.72), int(size*0.72)), Image.LANCZOS)
-              fg.paste(inner, ((size-inner.width)//2, (size-inner.height)//2), inner)
-              fg.save(f'{d}/ic_launcher_foreground.png')
-          print('icons generated')
+          import base64, glob, io, os, pathlib, re, sys
+          try:
+              from PIL import Image
+          except ImportError:
+              os.system(sys.executable + " -m pip install --quiet Pillow")
+              from PIL import Image
+          html = open("index.html", encoding="utf-8").read()
+          m = re.search(r"APP_VERSION\\s*=\\s*'([0-9]+\\.[0-9]+\\.[0-9]+)'", html)
+          ver = m.group(1) if m else "1.0.0"
+          parts = ver.split(".")
+          code = int(parts[0]) * 10000 + int(parts[1]) * 100 + int(parts[2])
+          print("APP_VERSION", ver, "versionCode", code)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"APP_VERSION={ver}\n")
+          bg = pathlib.Path("android/app/build.gradle")
+          t = bg.read_text()
+          t = re.sub(r"versionCode\\s+\\d+", f"versionCode {code}", t)
+          t = re.sub(r'versionName\\s+"[^"]*"', f'versionName "{ver}"', t)
+          bg.write_text(t)
+          m = re.search(r"data:image/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)", html)
+          if m:
+              raw = base64.b64decode(m.group(1))
+              src = Image.open(io.BytesIO(raw)).convert("RGBA")
+              W, H = src.size
+              side = min(W, H)
+              src = src.crop(((W - side) // 2, (H - side) // 2,
+                              (W - side) // 2 + side, (H - side) // 2 + side))
+              for name, size in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72),
+                                 ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144),
+                                 ("mipmap-xxxhdpi", 192)]:
+                  d = f"android/app/src/main/res/{name}"
+                  os.makedirs(d, exist_ok=True)
+                  icon = src.resize((size, size), Image.LANCZOS)
+                  icon.save(f"{d}/ic_launcher.png")
+                  icon.save(f"{d}/ic_launcher_round.png")
+                  fg_size = size * 3
+                  fg = Image.new("RGBA", (fg_size, fg_size), (0, 0, 0, 0))
+                  inner = src.resize((size * 2, size * 2), Image.LANCZOS)
+                  fg.paste(inner, (size // 2, size // 2))
+                  fg.save(f"{d}/ic_launcher_foreground.png")
+              print("icon generated from index.html logo")
+          else:
+              print("no data-uri logo found, keeping default icon")
           PY
 
-      - name: Allow notification permission in AndroidManifest
-        run: |
-          MANIFEST=android/app/src/main/AndroidManifest.xml
-          sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <application#' $MANIFEST
-          grep -A2 -B2 POST_NOTIFICATIONS $MANIFEST
-
-      - name: Request notification permission on launch
+      - name: Add notification permission and request on launch
         run: |
           python3 - <<'PY'
-          import glob
-          path = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)[0]
-          src = open(path).read()
-          src = src.replace(
-            'import com.getcapacitor.BridgeActivity;',
-            'import com.getcapacitor.BridgeActivity;\nimport android.Manifest;\nimport android.os.Build;\nimport androidx.core.app.ActivityCompat;')
-          src = src.replace(
-            'super.onCreate(savedInstanceState);',
-            'super.onCreate(savedInstanceState);\n        if (Build.VERSION.SDK_INT >= 33) { ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001); }')
-          open(path, 'w').write(src)
-          print(open(path).read())
+          import glob, pathlib
+          mp = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          m = mp.read_text()
+          if "POST_NOTIFICATIONS" not in m:
+              m = m.replace("</manifest>",
+                  '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>')
+              mp.write_text(m)
+          for f in glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True):
+              p = pathlib.Path(f)
+              s = p.read_text()
+              if "POST_NOTIFICATIONS" not in s:
+                  s = s.replace("import android.os.Bundle;",
+                      "import android.os.Bundle;\nimport android.Manifest;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport androidx.core.app.ActivityCompat;\nimport androidx.core.content.ContextCompat;")
+                  s = s.replace("super.onCreate(savedInstanceState);",
+                      "super.onCreate(savedInstanceState);\n        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) { ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001); }")
+                  p.write_text(s)
+          print("notification permission added")
           PY
 
       - name: Add Media3 background audio (MediaSessionService + lock-screen notification)
@@ -119,13 +142,14 @@ jobs:
           }
           """)
 
-          # Manifest: mediaPlayback foreground-service permissions (only
-          # the ones not already added above) + MediaSessionService,
-          # which Android renders as the lock-screen/notification player.
+          # Manifest: foreground-service (mediaPlayback) permissions +
+          # MediaSessionService, which Android renders as the lock-screen
+          # / notification-shade player. POST_NOTIFICATIONS is added by
+          # the step above.
           manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text()
           extra = ""
-          for perm in ["FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK"]:
+          for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK"]:
               if perm not in text:
                   extra += f'    <uses-permission android:name="android.permission.{perm}" />\n'
           if extra:
@@ -166,31 +190,25 @@ jobs:
           grep -q BackgroundAudioBridge android/app/src/main/assets/public/index.html
 
       - name: Build debug APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
 
-      - name: Rename APK with version
+      - name: Rename APK
         run: |
-          mkdir -p release
-          cp android/app/build/outputs/apk/debug/app-debug.apk release/Did1-Musik.apk
-          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "1.0.${{ github.run_number }}"/' android/app/build.gradle
-          grep -E "versionCode|versionName" android/app/build.gradle
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/Did1-Musik-v${APP_VERSION}.apk"
+          ls -lh dist
 
-      - name: Upload APK artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: Did1-Musik-APK
-          path: release/Did1-Musik.apk
+          path: dist/*.apk
 
-      - name: Publish to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: apk-latest
-          name: Did1 Musik APK (latest)
-          body: |
-            APK Android Did1 Musik hasil build otomatis dari index.html.
-            Download file Did1-Musik.apk lalu install di HP Android.
-          files: release/Did1-Musik.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="apk-v${APP_VERSION}"
+          gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes --cleanup-tag || true
+          gh release create "$TAG" dist/*.apk --title "Did1 Musik v${APP_VERSION}" --notes "APK Android Did1 Musik v${APP_VERSION} (build otomatis dari index.html). Download file .apk lalu install di HP Android."
