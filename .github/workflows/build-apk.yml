@@ -71,7 +71,8 @@ jobs:
           for java in pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"):
               js = java.read_text()
               if "POST_NOTIFICATIONS" not in js:
-                  js = js.replace("import android.os.Bundle;", "import android.os.Bundle;\nimport android.Manifest;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport androidx.core.app.ActivityCompat;\nimport androidx.core.content.ContextCompat;")
+                  imports = chr(10).join(["import com.getcapacitor.BridgeActivity;", "import android.os.Bundle;", "import android.Manifest;", "import android.content.pm.PackageManager;", "import android.os.Build;", "import androidx.core.app.ActivityCompat;", "import androidx.core.content.ContextCompat;"])
+                  js = js.replace("import com.getcapacitor.BridgeActivity;", imports)
                   request = "        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);\n        }\n"
                   if "super.onCreate(savedInstanceState);" in js:
                       js = js.replace("super.onCreate(savedInstanceState);", "super.onCreate(savedInstanceState);\n" + request.rstrip())
@@ -98,7 +99,7 @@ jobs:
 
       - name: Publish APK to GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="apk-v${APP_VERSION}-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/*.apk \
