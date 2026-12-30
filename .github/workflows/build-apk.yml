@@ -213,4 +213,4 @@ jobs:
         run: |
           TAG="apk-v${APP_VERSION}"
           gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes --cleanup-tag || true
-          gh release create "$TAG" dist/*.apk --title "Did1 Musik v${APP_VERSION}" --notes "APK Android Did1 Musik v${APP_VERSION} (build otomatis dari index.html). Download file .apk lalu install di HP Android."
+          gh release create "$TAG" dist/*.apk --title "Did1 Musik v${APP_VERSION}" --notes "APK Android Did1 Musik v${APP_VERSION} (build dari index.html). Download file .apk lalu install di HP Android."
