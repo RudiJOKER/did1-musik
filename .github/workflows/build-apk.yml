@@ -36,45 +36,80 @@ jobs:
           cp index.html www/index.html
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          cat > capacitor.config.json <<'JSON'
-          {
-            "appId": "com.did1musik.app",
-            "appName": "Did1 Musik",
-            "webDir": "www",
-            "server": {
-              "androidScheme": "https"
-            }
-          }
-          JSON
+          npx cap init "Did1 Musik" id.web.did1.musik --web-dir www
           npx cap add android
           npx cap sync android
 
-      - name: Set app version
+      - name: Generate app icon from logo in index.html
         run: |
-          sed -i 's/versionCode 1/versionCode 2/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "1.1.0"/' android/app/build.gradle
+          pip install Pillow --quiet
+          python3 - <<'PY'
+          import base64, io, re, os
+          from PIL import Image
+          html = open('index.html', encoding='utf-8').read()
+          m = re.search(r'<img src="data:image/[^;]+;base64,([^"]+)" alt="Did1 Musik"', html)
+          assert m, 'logo not found in index.html'
+          logo = Image.open(io.BytesIO(base64.b64decode(m.group(1)))).convert('RGBA')
+          sizes = {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}
+          res = 'android/app/src/main/res'
+          for dens, size in sizes.items():
+              d = f'{res}/mipmap-{dens}'
+              os.makedirs(d, exist_ok=True)
+              img = logo.resize((size, size), Image.LANCZOS)
+              img.save(f'{d}/ic_launcher.png')
+              img.save(f'{d}/ic_launcher_round.png')
+              fg = Image.new('RGBA', (size, size), (0,0,0,0))
+              inner = logo.resize((int(size*0.72), int(size*0.72)), Image.LANCZOS)
+              fg.paste(inner, ((size-inner.width)//2, (size-inner.height)//2), inner)
+              fg.save(f'{d}/ic_launcher_foreground.png')
+          print('icons generated')
+          PY
+
+      - name: Allow notification permission in AndroidManifest
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <application#' $MANIFEST
+          grep -A2 -B2 POST_NOTIFICATIONS $MANIFEST
+
+      - name: Request notification permission on launch
+        run: |
+          python3 - <<'PY'
+          import glob
+          path = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)[0]
+          src = open(path).read()
+          src = src.replace(
+            'import com.getcapacitor.BridgeActivity;',
+            'import com.getcapacitor.BridgeActivity;\nimport android.Manifest;\nimport android.os.Build;\nimport androidx.core.app.ActivityCompat;')
+          src = src.replace(
+            'super.onCreate(savedInstanceState);',
+            'super.onCreate(savedInstanceState);\n        if (Build.VERSION.SDK_INT >= 33) { ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001); }')
+          open(path, 'w').write(src)
+          print(open(path).read())
+          PY
 
       - name: Add Media3 background audio (MediaSessionService + lock-screen notification)
         run: |
           python3 - <<'PY'
-          import pathlib, shutil, sys
+          import pathlib, re, sys
 
-          def patch(path, old, new, required=True):
+          def patch(path, old, new):
               text = path.read_text()
               if old not in text:
-                  if required:
-                      sys.exit(f"patch target not found in {path}: {old[:80]}")
-                  return
+                  sys.exit(f"patch target not found in {path}: {old[:80]}")
               path.write_text(text.replace(old, new, 1))
 
-          # 1. Native sources: ExoPlayer MediaSessionService + Capacitor plugin
-          pkg = pathlib.Path("android/app/src/main/java/com/did1musik/app")
-          pkg.mkdir(parents=True, exist_ok=True)
+          # Native sources go next to MainActivity, in the app package
+          # (id.web.did1.musik); rewrite their package line to match.
+          main_activity = next(pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"))
+          pkg_dir = main_activity.parent
+          package = re.search(r"package\s+([\w.]+);", main_activity.read_text()).group(1)
           for src in sorted(pathlib.Path("native/android").glob("*.java")):
-              shutil.copy(src, pkg / src.name)
-              print("copied", src)
+              code = re.sub(r"^package\s+[\w.]+;", f"package {package};",
+                            src.read_text(), count=1, flags=re.M)
+              (pkg_dir / src.name).write_text(code)
+              print("installed", pkg_dir / src.name)
 
-          # 2. Media3 dependencies
+          # Media3 (ExoPlayer + session) dependencies
           gradle = pathlib.Path("android/app/build.gradle")
           gradle.write_text(gradle.read_text() + """
           dependencies {
@@ -84,17 +119,17 @@ jobs:
           }
           """)
 
-          # 3. Manifest: foreground-service (mediaPlayback) + notification
-          #    permissions, and the MediaSessionService declaration that
-          #    Android renders as the lock-screen / notification player.
+          # Manifest: mediaPlayback foreground-service permissions (only
+          # the ones not already added above) + MediaSessionService,
+          # which Android renders as the lock-screen/notification player.
           manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
-          permissions = """    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />
-
-          """
-          patch(manifest, "    <application", permissions + "    <application")
+          text = manifest.read_text()
+          extra = ""
+          for perm in ["FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK"]:
+              if perm not in text:
+                  extra += f'    <uses-permission android:name="android.permission.{perm}" />\n'
+          if extra:
+              patch(manifest, "    <application", extra + "    <application")
           service = """        <service
                       android:name=".BackgroundAudioService"
                       android:exported="true"
@@ -107,12 +142,11 @@ jobs:
           """
           patch(manifest, "    </application>", service + "    </application>")
 
-          # 4. Register the Capacitor plugin in MainActivity
-          main_activity = next(pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"))
+          # Register the Capacitor plugin before BridgeActivity starts
           patch(main_activity, "super.onCreate(savedInstanceState);",
                 "registerPlugin(BackgroundAudioPlugin.class);\n        super.onCreate(savedInstanceState);")
 
-          # 5. Inject the JS bridge into the synced WebView assets
+          # Inject the JS bridge into the synced WebView assets
           bridge = pathlib.Path("native/background-audio-bridge.js").read_text()
           snippet = "<script>\n" + bridge + "\n</script>\n</body>"
           injected = False
@@ -124,12 +158,12 @@ jobs:
                   print("bridge injected into", html)
           if not injected:
               sys.exit("no index.html found to inject the background audio bridge")
-          print("Media3 background audio applied")
+          print("Media3 background audio applied for", package)
           PY
           grep -q BackgroundAudioService android/app/src/main/AndroidManifest.xml
+          grep -q FOREGROUND_SERVICE_MEDIA_PLAYBACK android/app/src/main/AndroidManifest.xml
           grep -q media3-session android/app/build.gradle
           grep -q BackgroundAudioBridge android/app/src/main/assets/public/index.html
-          ls android/app/src/main/java/com/did1musik/app/
 
       - name: Build debug APK
         run: |
@@ -137,10 +171,13 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Rename APK
+      - name: Rename APK with version
         run: |
           mkdir -p release
           cp android/app/build/outputs/apk/debug/app-debug.apk release/Did1-Musik.apk
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "1.0.${{ github.run_number }}"/' android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
