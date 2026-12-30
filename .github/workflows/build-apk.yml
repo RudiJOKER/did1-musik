@@ -40,7 +40,7 @@ jobs:
           npx cap add android
           npx cap sync android
 
-- name: Install Pillow (PIL)
+    - name: Install Pillow (PIL)
       run: python3 -m pip install --break-system-packages Pillow
 
     - name: Generate app icon and set version from index.html
