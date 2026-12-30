@@ -152,7 +152,7 @@ jobs:
           manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text()
           extra = ""
-          for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK"]:
+          for perm in ["FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK", "ACCESS_WIFI_STATE"]:
               if perm not in text:
                   extra += f'    <uses-permission android:name="android.permission.{perm}" />\n'
           if extra:
@@ -165,7 +165,11 @@ jobs:
                           <action android:name="androidx.media3.session.MediaSessionService" />
                           <action android:name="android.media.session.MediaSessionService" />
                       </intent-filter>
-                  </service>
+                          </service>
+            <service
+            android:name=".YouTubeKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
           """
           patch(manifest, "    </application>", service + "    </application>")
 
@@ -187,6 +191,7 @@ jobs:
           print("Media3 background audio applied for", package)
           PY
           grep -q BackgroundAudioService android/app/src/main/AndroidManifest.xml
+          grep -q YouTubeKeepAliveService android/app/src/main/AndroidManifest.xml
           grep -q FOREGROUND_SERVICE_MEDIA_PLAYBACK android/app/src/main/AndroidManifest.xml
           grep -q media3-session android/app/build.gradle
           grep -q BackgroundAudioBridge android/app/src/main/assets/public/index.html
