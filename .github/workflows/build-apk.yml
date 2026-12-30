@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "index.html"
+      - "native/**"
       - ".github/workflows/build-apk.yml"
 
 permissions:
@@ -34,119 +35,125 @@ jobs:
           mkdir -p www
           cp index.html www/index.html
           npm init -y
-          npm install @capacitor/core@^6 @capacitor/cli@^6 @capacitor/android@^6
-          npx cap init "Did1 Musik" "id.web.did1.musik" --web-dir=www
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          cat > capacitor.config.json <<'JSON'
+          {
+            "appId": "com.did1musik.app",
+            "appName": "Did1 Musik",
+            "webDir": "www",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          JSON
           npx cap add android
           npx cap sync android
 
-      - name: Apply app icon and version
+      - name: Set app version
         run: |
-          python3 -m pip install --quiet pillow
-          python3 - <<'PY'
-          import base64, io, re, pathlib, sys
-          from PIL import Image
-          html = pathlib.Path("index.html").read_text(encoding="utf-8", errors="ignore")
-          # The href may sit on the next line / after other attributes, so allow
-          # anything except '>' between rel and href (the old pattern required
-          # exactly 'apple-touch-icon" href=' and never matched, leaving the
-          # default Capacitor icon in the APK).
-          m = re.search(r'apple-touch-icon"[^>]*?href="data:image/png;base64,([A-Za-z0-9+/=\s]+)"', html)
-          if not m:
-              m = re.search(r'href="data:image/png;base64,([A-Za-z0-9+/=\s]+)"[^>]*?apple-touch-icon"', html)
-          if not m:
-              sys.exit("ERROR: apple-touch-icon PNG not found in index.html; refusing to ship the default Capacitor icon")
-          src = Image.open(io.BytesIO(base64.b64decode(m.group(1)))).convert("RGBA")
-          print("source icon:", src.size)
-          if src.width != src.height:
-              side = min(src.size)
-              left, top = (src.width - side) // 2, (src.height - side) // 2
-              src = src.crop((left, top, left + side, top + side))
-          res = pathlib.Path("android/app/src/main/res")
-          legacy = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
-          written = []
-          for density, size in legacy.items():
-              folder = res / f"mipmap-{density}"
-              if not folder.is_dir():
-                  continue
-              icon = src.resize((size, size), Image.LANCZOS)
-              icon.save(folder / "ic_launcher.png")
-              icon.save(folder / "ic_launcher_round.png")
-              # Adaptive icon foreground is 108dp but only the centre ~66dp is
-              # guaranteed visible, so pad the logo into that safe zone instead
-              # of letting the launcher mask crop it.
-              fg_size = size * 108 // 48
-              inner = round(fg_size * 0.66)
-              fg = Image.new("RGBA", (fg_size, fg_size), (0, 0, 0, 0))
-              offset = (fg_size - inner) // 2
-              fg.alpha_composite(src.resize((inner, inner), Image.LANCZOS), (offset, offset))
-              fg.save(folder / "ic_launcher_foreground.png")
-              written.append(str(folder))
-          if not written:
-              sys.exit("ERROR: no mipmap folders found; app icon was not applied")
-          # Blend the adaptive-icon background with the logo's own edge colour.
-          corners = [src.getpixel(p) for p in [(0, 0), (src.width - 1, 0), (0, src.height - 1), (src.width - 1, src.height - 1)]]
-          opaque = [c for c in corners if c[3] > 200]
-          if opaque:
-              rgb = tuple(sum(c[i] for c in opaque) // len(opaque) for i in range(3))
-              hex_color = "#%02X%02X%02X" % rgb
-              for bg in res.glob("values*/ic_launcher_background.xml"):
-                  text = re.sub(r"#[0-9A-Fa-f]{6,8}", hex_color, bg.read_text())
-                  bg.write_text(text)
-                  print("icon background", hex_color, "->", bg)
-          print("icon applied to:", ", ".join(written))
-          PY
-          VERSION=$(grep -oE 'v[0-9]+\.[0-9]+' index.html | head -1 | tr -d v)
-          VERSION=${VERSION:-1.0}
-          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
-          sed -i "s/versionCode 1/versionCode $((100 + GITHUB_RUN_NUMBER))/" android/app/build.gradle
-          sed -i "s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
-          grep -E "versionCode|versionName" android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 2/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "1.1.0"/' android/app/build.gradle
 
-      - name: Add notification permission to APK
+      - name: Add Media3 background audio (MediaSessionService + lock-screen notification)
         run: |
           python3 - <<'PY'
-          import pathlib
+          import pathlib, shutil, sys
+
+          def patch(path, old, new, required=True):
+              text = path.read_text()
+              if old not in text:
+                  if required:
+                      sys.exit(f"patch target not found in {path}: {old[:80]}")
+                  return
+              path.write_text(text.replace(old, new, 1))
+
+          # 1. Native sources: ExoPlayer MediaSessionService + Capacitor plugin
+          pkg = pathlib.Path("android/app/src/main/java/com/did1musik/app")
+          pkg.mkdir(parents=True, exist_ok=True)
+          for src in sorted(pathlib.Path("native/android").glob("*.java")):
+              shutil.copy(src, pkg / src.name)
+              print("copied", src)
+
+          # 2. Media3 dependencies
+          gradle = pathlib.Path("android/app/build.gradle")
+          gradle.write_text(gradle.read_text() + """
+          dependencies {
+              implementation "androidx.media3:media3-exoplayer:1.4.1"
+              implementation "androidx.media3:media3-exoplayer-hls:1.4.1"
+              implementation "androidx.media3:media3-session:1.4.1"
+          }
+          """)
+
+          # 3. Manifest: foreground-service (mediaPlayback) + notification
+          #    permissions, and the MediaSessionService declaration that
+          #    Android renders as the lock-screen / notification player.
           manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
-          ms = manifest.read_text()
-          if "POST_NOTIFICATIONS" not in ms:
-              ms = ms.replace("</manifest>", '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>')
-              manifest.write_text(ms)
-          print("POST_NOTIFICATIONS in manifest:", "POST_NOTIFICATIONS" in manifest.read_text())
-          for java in pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"):
-              js = java.read_text()
-              if "POST_NOTIFICATIONS" not in js:
-                  imports = chr(10).join(["import com.getcapacitor.BridgeActivity;", "import android.os.Bundle;", "import android.Manifest;", "import android.content.pm.PackageManager;", "import android.os.Build;", "import androidx.core.app.ActivityCompat;", "import androidx.core.content.ContextCompat;"])
-                  js = js.replace("import com.getcapacitor.BridgeActivity;", imports)
-                  request = "        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);\n        }\n"
-                  if "super.onCreate(savedInstanceState);" in js:
-                      js = js.replace("super.onCreate(savedInstanceState);", "super.onCreate(savedInstanceState);\n" + request.rstrip())
-                  else:
-                      js = js.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);\n" + request + "    }\n")
-                  java.write_text(js)
-              print("MainActivity notification request:", "POST_NOTIFICATIONS" in java.read_text())
+          permissions = """    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+          """
+          patch(manifest, "    <application", permissions + "    <application")
+          service = """        <service
+                      android:name=".BackgroundAudioService"
+                      android:exported="true"
+                      android:foregroundServiceType="mediaPlayback">
+                      <intent-filter>
+                          <action android:name="androidx.media3.session.MediaSessionService" />
+                          <action android:name="android.media.session.MediaSessionService" />
+                      </intent-filter>
+                  </service>
+          """
+          patch(manifest, "    </application>", service + "    </application>")
+
+          # 4. Register the Capacitor plugin in MainActivity
+          main_activity = next(pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"))
+          patch(main_activity, "super.onCreate(savedInstanceState);",
+                "registerPlugin(BackgroundAudioPlugin.class);\n        super.onCreate(savedInstanceState);")
+
+          # 5. Inject the JS bridge into the synced WebView assets
+          bridge = pathlib.Path("native/background-audio-bridge.js").read_text()
+          snippet = "<script>\n" + bridge + "\n</script>\n</body>"
+          injected = False
+          for html in [pathlib.Path("android/app/src/main/assets/public/index.html"),
+                       pathlib.Path("www/index.html")]:
+              if html.exists():
+                  patch(html, "</body>", snippet)
+                  injected = True
+                  print("bridge injected into", html)
+          if not injected:
+              sys.exit("no index.html found to inject the background audio bridge")
+          print("Media3 background audio applied")
           PY
+          grep -q BackgroundAudioService android/app/src/main/AndroidManifest.xml
+          grep -q media3-session android/app/build.gradle
+          grep -q BackgroundAudioBridge android/app/src/main/assets/public/index.html
+          ls android/app/src/main/java/com/did1musik/app/
 
       - name: Build debug APK
-        working-directory: android
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Rename APK
         run: |
-          mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/Did1-Musik-v${APP_VERSION}.apk"
+          mkdir -p release
+          cp android/app/build/outputs/apk/debug/app-debug.apk release/Did1-Musik.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Did1-Musik-APK
-          path: dist/*.apk
+          path: release/Did1-Musik.apk
 
-      - name: Publish APK to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="apk-v${APP_VERSION}-${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" dist/*.apk \
-            --title "Did1 Musik v${APP_VERSION} (APK)" \
-            --notes "APK Android Did1 Musik v${APP_VERSION}, dibangun otomatis dari index.html terbaru (commit ${GITHUB_SHA})." \
-            --target "$GITHUB_SHA"
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-latest
+          name: Did1 Musik APK (latest)
+          body: |
+            APK Android Did1 Musik hasil build otomatis dari index.html.
+            Download file Did1-Musik.apk lalu install di HP Android.
+          files: release/Did1-Musik.apk
