@@ -40,6 +40,9 @@ jobs:
           npx cap add android
           npx cap sync android
 
+- name: Install Pillow (PIL)
+        run: python3 -m pip install --break-system-packages Pillow
+
       - name: Generate app icon and set version from index.html
         run: |
           python3 - <<'PY'
@@ -47,7 +50,7 @@ jobs:
           try:
               from PIL import Image
           except ImportError:
-              os.system(sys.executable + " -m pip install --quiet Pillow")
+              os.system(sys.executable + " -m pip install --quiet --break-system-packages Pillow")
               from PIL import Image
           html = open("index.html", encoding="utf-8").read()
           m = re.search(r"APP_VERSION\\s*=\\s*'([0-9]+\\.[0-9]+\\.[0-9]+)'", html)
