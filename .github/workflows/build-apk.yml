@@ -58,6 +58,29 @@ jobs:
           sed -i "s/versionName \"1.0\"/versionName \"$VERSION\"/" android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 
+      - name: Add notification permission to APK
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          ms = manifest.read_text()
+          if "POST_NOTIFICATIONS" not in ms:
+              ms = ms.replace("</manifest>", '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>')
+              manifest.write_text(ms)
+          print("POST_NOTIFICATIONS in manifest:", "POST_NOTIFICATIONS" in manifest.read_text())
+          for java in pathlib.Path("android/app/src/main/java").rglob("MainActivity.java"):
+              js = java.read_text()
+              if "POST_NOTIFICATIONS" not in js:
+                  js = js.replace("import android.os.Bundle;", "import android.os.Bundle;\nimport android.Manifest;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport androidx.core.app.ActivityCompat;\nimport androidx.core.content.ContextCompat;")
+                  request = "        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);\n        }\n"
+                  if "super.onCreate(savedInstanceState);" in js:
+                      js = js.replace("super.onCreate(savedInstanceState);", "super.onCreate(savedInstanceState);\n" + request.rstrip())
+                  else:
+                      js = js.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        super.onCreate(savedInstanceState);\n" + request + "    }\n")
+                  java.write_text(js)
+              print("MainActivity notification request:", "POST_NOTIFICATIONS" in java.read_text())
+          PY
+
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --stacktrace
@@ -66,7 +89,6 @@ jobs:
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/debug/app-debug.apk "dist/Did1-Musik-v${APP_VERSION}.apk"
-          ls -lh dist/
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -76,10 +98,10 @@ jobs:
 
       - name: Publish APK to GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="apk-v${APP_VERSION}-${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/*.apk \
             --title "Did1 Musik v${APP_VERSION} (APK)" \
-            --notes "APK Android Did1 Musik v${APP_VERSION}, dibangun otomatis dari index.html terbaru (commit ${GITHUB_SHA}). Unduh file .apk di bawah, lalu izinkan instalasi dari sumber tidak dikenal bila diminta." \
+            --notes "APK Android Did1 Musik v${APP_VERSION}, dibangun otomatis dari index.html terbaru (commit ${GITHUB_SHA})." \
             --target "$GITHUB_SHA"
