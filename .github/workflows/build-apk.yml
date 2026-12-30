@@ -108,7 +108,7 @@ jobs:
                   s = s.replace("import android.os.Bundle;",
                       "import android.os.Bundle;\nimport android.Manifest;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport androidx.core.app.ActivityCompat;\nimport androidx.core.content.ContextCompat;")
                   s = s.replace("super.onCreate(savedInstanceState);",
-                      "super.onCreate(savedInstanceState);\n        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) { ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001); }")
+                      "super.onCreate(savedInstanceState);\n        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) { androidx.core.app.ActivityCompat.requestPermissions(this, new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1001); }")
                   p.write_text(s)
           print("notification permission added")
           PY
@@ -170,7 +170,7 @@ jobs:
           patch(manifest, "    </application>", service + "    </application>")
 
           # Register the Capacitor plugin before BridgeActivity starts
-          patch(main_activity, "public class MainActivity extends BridgeActivity {}", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(BackgroundAudioPlugin.class);\n        super.onCreate(savedInstanceState);\n        if (android.os.Build.VERSION.SDK_INT >= 33) { ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001); }\n    }\n}")
+          patch(main_activity, "public class MainActivity extends BridgeActivity {}", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(android.os.Bundle savedInstanceState) {\n        registerPlugin(BackgroundAudioPlugin.class);\n        super.onCreate(savedInstanceState);\n        if (android.os.Build.VERSION.SDK_INT >= 33) { androidx.core.app.ActivityCompat.requestPermissions(this, new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1001); }\n    }\n}")
 
           # Inject the JS bridge into the synced WebView assets
           bridge = pathlib.Path("native/background-audio-bridge.js").read_text()
