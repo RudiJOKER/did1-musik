@@ -170,8 +170,7 @@ jobs:
           patch(manifest, "    </application>", service + "    </application>")
 
           # Register the Capacitor plugin before BridgeActivity starts
-          patch(main_activity, "super.onCreate(savedInstanceState);",
-                "registerPlugin(BackgroundAudioPlugin.class);\n        super.onCreate(savedInstanceState);")
+          patch(main_activity, "public class MainActivity extends BridgeActivity {}", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(BackgroundAudioPlugin.class);\n        super.onCreate(savedInstanceState);\n        if (android.os.Build.VERSION.SDK_INT >= 33) { ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001); }\n    }\n}")
 
           # Inject the JS bridge into the synced WebView assets
           bridge = pathlib.Path("native/background-audio-bridge.js").read_text()
