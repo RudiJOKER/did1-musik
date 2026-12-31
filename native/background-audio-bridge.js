@@ -231,5 +231,5 @@
   setInterval(syncYouTubeKeepAlive, 1000);
   document.addEventListener('visibilitychange', syncYouTubeKeepAlive);
 
-  window.BackgroundAudioBridge = { plugin: plugin, isActive: function () { return active; } };
+  /* PiP fallback: when the app leaves the foreground while YouTube plays, Android shrinks it to a Picture-in-Picture window instead of hiding it, so the iframe is never paused. Only the video frame is shown in that window. */ try { var pipStyle = document.createElement('style'); pipStyle.textContent = "body.did1-pip{overflow:hidden!important;background:#000!important}body.did1-pip *{visibility:hidden!important}body.did1-pip iframe#ytFrame{visibility:visible!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;border:0!important}"; document.head.appendChild(pipStyle); } catch (e) {} window.did1EnterPip = function () { if (plugin.enterPictureInPicture) plugin.enterPictureInPicture().catch(function () {}); }; window.BackgroundAudioBridge = { plugin: plugin, isActive: function () { return active; } };
 })();
