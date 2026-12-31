@@ -151,13 +151,7 @@ public class BackgroundAudioPlugin extends Plugin {
     } catch (Exception ignored) {}
   }
 
-  @Override
-  public void handleOnDestroy() {
-    youTubeKeepAliveActive = false;
-    try { getContext().stopService(new Intent(getContext(), YouTubeKeepAliveService.class)); } catch (Exception ignored) {}
-    super.handleOnDestroy();
-  }
-
+  
   @PluginMethod
   public void playQueue(PluginCall call) {
     JSArray items = call.getArray("items");
@@ -245,6 +239,8 @@ public class BackgroundAudioPlugin extends Plugin {
 
   @Override
   protected void handleOnDestroy() {
+    youTubeKeepAliveActive = false;
+    try { getContext().stopService(new Intent(getContext(), YouTubeKeepAliveService.class)); } catch (Exception ignored) {}
     if (controller != null) {
       controller.removeListener(listener);
       MediaController.releaseFuture(
