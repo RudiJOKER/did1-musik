@@ -1,6 +1,9 @@
 package com.did1musik.app;
 
 import android.Manifest;
+import android.content.Intent;
+import android.webkit.WebView;
+import androidx.core.content.ContextCompat;
 import android.content.ComponentName;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -44,6 +47,7 @@ public class BackgroundAudioPlugin extends Plugin {
   private final List<Runnable> pending = new ArrayList<>();
   private MediaController controller;
   private boolean connecting;
+  private volatile boolean youTubeKeepAliveActive = false;
 
   private interface ControllerAction { void run(MediaController c); }
 
@@ -113,6 +117,45 @@ public class BackgroundAudioPlugin extends Plugin {
       ActivityCompat.requestPermissions(getActivity(),
           new String[] { Manifest.permission.POST_NOTIFICATIONS }, 1001);
     }
+  }
+
+  @PluginMethod
+  public void startYouTubeKeepAlive(PluginCall call) {
+    youTubeKeepAliveActive = true;
+    requestNotificationPermission();
+    try { getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false); } catch (Exception ignored) {}
+    Intent intent = new Intent(getContext(), YouTubeKeepAliveService.class);
+    intent.putExtra(YouTubeKeepAliveService.EXTRA_TITLE, call.getString("title", "did1 musik"));
+    intent.putExtra(YouTubeKeepAliveService.EXTRA_ARTIST, call.getString("artist", "YouTube"));
+    ContextCompat.startForegroundService(getContext(), intent);
+    call.resolve();
+  }
+
+  @PluginMethod
+  public void stopYouTubeKeepAlive(PluginCall call) {
+    youTubeKeepAliveActive = false;
+    getContext().stopService(new Intent(getContext(), YouTubeKeepAliveService.class));
+    call.resolve();
+  }
+
+  @Override
+  public void handleOnPause() {
+    super.handleOnPause();
+    if (!youTubeKeepAliveActive) return;
+    // YouTube plays inside the WebView iframe, so unlike direct audio it
+    // cannot be handed to ExoPlayer. Keep the WebView (and its timers /
+    // watchdog) running while the foreground service holds the process.
+    try {
+      final WebView webView = getBridge().getWebView();
+      webView.post(() -> { webView.onResume(); webView.resumeTimers(); });
+    } catch (Exception ignored) {}
+  }
+
+  @Override
+  public void handleOnDestroy() {
+    youTubeKeepAliveActive = false;
+    try { getContext().stopService(new Intent(getContext(), YouTubeKeepAliveService.class)); } catch (Exception ignored) {}
+    super.handleOnDestroy();
   }
 
   @PluginMethod
