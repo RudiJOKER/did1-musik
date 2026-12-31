@@ -47,7 +47,7 @@ public class BackgroundAudioPlugin extends Plugin {
   private final List<Runnable> pending = new ArrayList<>();
   private MediaController controller;
   private boolean connecting;
-  private volatile boolean youTubeKeepAliveActive = false;
+  private volatile boolean youTubeKeepAliveActive = false; public static volatile boolean youTubePlayingForPip = false;
 
   private interface ControllerAction { void run(MediaController c); }
 
@@ -121,7 +121,7 @@ public class BackgroundAudioPlugin extends Plugin {
 
   @PluginMethod
   public void startYouTubeKeepAlive(PluginCall call) {
-    youTubeKeepAliveActive = true;
+    youTubeKeepAliveActive = true; youTubePlayingForPip = true; updatePipParams();
     requestNotificationPermission();
     try { getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false); } catch (Exception ignored) {}
     Intent intent = new Intent(getContext(), YouTubeKeepAliveService.class);
@@ -133,7 +133,7 @@ public class BackgroundAudioPlugin extends Plugin {
 
   @PluginMethod
   public void stopYouTubeKeepAlive(PluginCall call) {
-    youTubeKeepAliveActive = false;
+    youTubeKeepAliveActive = false; youTubePlayingForPip = false; updatePipParams();
     getContext().stopService(new Intent(getContext(), YouTubeKeepAliveService.class));
     call.resolve();
   }
@@ -153,7 +153,7 @@ public class BackgroundAudioPlugin extends Plugin {
 
   
   @PluginMethod
-  public void playQueue(PluginCall call) {
+  public void enterPictureInPicture(PluginCall call) { try { if (getActivity() != null && Build.VERSION.SDK_INT >= 26 && !getActivity().isInPictureInPictureMode()) getActivity().enterPictureInPictureMode(pipParams(true)); call.resolve(); } catch (Exception e) { call.reject(e.getMessage()); } } public static android.app.PictureInPictureParams pipParams(boolean autoEnter) { android.app.PictureInPictureParams.Builder builder = new android.app.PictureInPictureParams.Builder(); builder.setAspectRatio(new android.util.Rational(16, 9)); if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(autoEnter); return builder.build(); } private void updatePipParams() { try { if (getActivity() != null && Build.VERSION.SDK_INT >= 26) getActivity().setPictureInPictureParams(pipParams(youTubePlayingForPip)); } catch (Exception ignored) {} } @PluginMethod public void playQueue(PluginCall call) {
     JSArray items = call.getArray("items");
     if (items == null || items.length() == 0) { call.reject("items is required"); return; }
     List<MediaItem> mediaItems = new ArrayList<>();
@@ -239,7 +239,7 @@ public class BackgroundAudioPlugin extends Plugin {
 
   @Override
   protected void handleOnDestroy() {
-    youTubeKeepAliveActive = false;
+    youTubeKeepAliveActive = false; youTubePlayingForPip = false; updatePipParams();
     try { getContext().stopService(new Intent(getContext(), YouTubeKeepAliveService.class)); } catch (Exception ignored) {}
     if (controller != null) {
       controller.removeListener(listener);
