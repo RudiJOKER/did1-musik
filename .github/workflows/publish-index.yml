@@ -15,7 +15,7 @@ jobs:
           import pathlib, re
           p = pathlib.Path('engine/model.js')
           s = p.read_text()
-          s2 = re.sub(r"\s*setTimeout\(function \(\) \{\s*if \(typeof toast === 'function'\) \{\s*toast\('Sumber putar:[^']*\'\);\s*\}\s*\}, 1800\);", "", s)
+          s2 = re.sub(r"[ \t]*setTimeout\(function \(\) \{\s*if \(typeof toast === 'function'\) \{\s*toast\('Sumber putar:[^']*\'\);\s*\}\s*\}\s*,\s*1800\);\n", "", s)
           assert 'Sumber putar' not in s2, 'label still present'
           p.write_text(s2)
           PY
