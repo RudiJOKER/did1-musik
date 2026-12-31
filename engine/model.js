@@ -179,47 +179,15 @@
   window.Did1Auvalys = { stats: function () { return stats; }, poster: makePoster, sleep: setSleep };
 })();
 
-/* --- Deezer menggantikan YouTube ---
-   index.html (2 MB) tidak bisa diedit lewat web editor, jadi engine
-   Deezer dimuat dari sini dan mengambil alih resolver/player lama:
-   resolveYouTube -> resolveDeezer, playYouTubeCandidate -> playDeezer.
-   Playlist/daftar lagu tetap sama; yang berubah sumber putarnya. */
-(function () {
-  var ready = new Promise(function (resolve) {
-    var s = document.createElement('script');
-    s.src = 'engine/deezer.js?v=1';
-    s.onload = function () { resolve(true); };
-    s.onerror = function () { resolve(false); };
-    document.head.appendChild(s);
-  });
-  window.resolveYouTube = function (t) {
-    return ready.then(function (ok) {
-      return ok && window.resolveDeezer ? window.resolveDeezer(t) : [];
-    });
-  };
-  window.playYouTubeCandidate = function (t, seq, autoplay) {
-    ready.then(function (ok) {
-      if (ok && window.playDeezer) window.playDeezer(t, seq, autoplay);
-      else if (typeof fallbackToPreview === 'function') fallbackToPreview(t, seq);
-    });
-  };
-  var origFallback = window.fallbackToPreview;
-  if (typeof origFallback === 'function') {
-    window.fallbackToPreview = function (t, seq, msg) {
-      if (!msg) return origFallback(t, seq);
-      var origToast = window.toast;
-      window.toast = function () {
-        window.toast = origToast;
-        if (origToast) origToast(msg);
-      };
-      try { origFallback(t, seq); }
-      finally { if (window.toast !== origToast) window.toast = origToast; }
-    };
-  }
-})();
 
+/* --- Musik penuh via YouTube (bukan pratinjau 30 detik) ---
+   API publik Deezer hanya memberi pratinjau 30 detik, jadi override
+   Deezer dihapus. Resolver/player asli di index.html
+   (resolveYouTube / playYouTubeCandidate) dipakai lagi sehingga
+   lagu diputar penuh sampai selesai. */
 setTimeout(function () {
-  if (window.resolveDeezer && typeof toast === 'function') {
-    toast('Sumber putar: Deezer (pratinjau 30 detik).');
+  if (typeof toast === 'function') {
+    toast('Sumber putar: YouTube (musik penuh).');
   }
-}, 1800);
+}
+           , 1800);
