@@ -217,3 +217,9 @@
     };
   }
 })();
+
+setTimeout(function () {
+  if (window.resolveDeezer && typeof toast === 'function') {
+    toast('Sumber putar: Deezer (pratinjau 30 detik).');
+  }
+}, 1800);
