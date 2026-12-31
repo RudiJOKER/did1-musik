@@ -185,9 +185,3 @@
    Deezer dihapus. Resolver/player asli di index.html
    (resolveYouTube / playYouTubeCandidate) dipakai lagi sehingga
    lagu diputar penuh sampai selesai. */
-setTimeout(function () {
-  if (typeof toast === 'function') {
-    toast('Sumber putar: YouTube (musik penuh).');
-  }
-}
-           , 1800);
