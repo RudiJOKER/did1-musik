@@ -147,7 +147,7 @@
   }
   function ensureCard() {
     var main = document.querySelector('main'); if (!main) return;
-    var onProfile = /Pengaturan/.test(main.innerText || '') && /Kualitas audio/.test(main.innerText || '');
+    var onProfile = /Pengaturan/.test(main.innerText || '') && /Playlist Saya/.test(main.innerText || '');
     var card = document.getElementById('auvalys-card');
     if (!onProfile) { if (card) card.remove(); return; }
     if (card) return;
