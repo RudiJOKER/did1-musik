@@ -1,16 +1,18 @@
 // Did1 Musik PWA service worker (Brave / Chromium)
-// Network-first for pages so updates arrive immediately; cache-first for
-// same-origin static assets. Cross-origin and media/range requests are
+// Caches the app shell and same-origin static assets. Cross-origin and media/range requests are
 // never intercepted, so YouTube and radio streaming keep working.
-const CACHE = "did1-musik-pwa-v1";
+// v2: Did1 Musik logo + name (new icons, favicon) replaces Brave branding.
+const CACHE = "did1-musik-pwa-v2";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/icon-maskable-512.png",
-  "/icons/icon.svg"
+  "/favicon.ico?v=2",
+  "/apple-touch-icon.png?v=2",
+  "/icons/icon-192.png?v=2",
+  "/icons/icon-512.png?v=2",
+  "/icons/icon-maskable-512.png?v=2",
+  "/icons/icon.svg?v=2"
 ];
 
 self.addEventListener("install", (event) => {
