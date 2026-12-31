@@ -1,0 +1,88 @@
+name: Generate PWA icons
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "icons/icon.svg"
+      - ".github/workflows/pwa-icons.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pwa-icons
+  cancel-in-progress: false
+
+jobs:
+  icons:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render PNG icons (192, 512, maskable)
+        run: |
+          python3 - <<'PY'
+          import os, struct, zlib
+
+          def chunk(kind, data):
+              return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+          def pixel(u, v, maskable):
+              # u, v in 512x512 design space
+              if not maskable:
+                  r = 96
+                  cx = min(max(u, r), 512 - r)
+                  cy = min(max(v, r), 512 - r)
+                  if (u - cx) ** 2 + (v - cy) ** 2 > r * r:
+                      return (0, 0, 0, 0)
+              color = (0, 0, 0, 255)
+              radius = 150 if maskable else 176
+              if (u - 256) ** 2 + (v - 256) ** 2 <= radius * radius:
+                  color = (250, 45, 72, 255)
+              # white music note: two heads, two stems, one beam
+              for hx, hy in ((206, 348), (342, 318)):
+                  if ((u - hx) / 52) ** 2 + ((v - hy) / 38) ** 2 <= 1:
+                      return (255, 255, 255, 255)
+              if 246 <= u <= 270 and 158 <= v <= 348:
+                  return (255, 255, 255, 255)
+              if 382 <= u <= 406 and 128 <= v <= 318:
+                  return (255, 255, 255, 255)
+              if 246 <= u <= 406:
+                  top = 158 + (u - 246) * (128 - 158) / 160
+                  if top <= v <= top + 56:
+                      return (255, 255, 255, 255)
+              return color
+
+          def write_png(path, size, maskable=False):
+              raw = bytearray()
+              for y in range(size):
+                  raw.append(0)
+                  v = (y + 0.5) * 512 / size
+                  for x in range(size):
+                      u = (x + 0.5) * 512 / size
+                      raw.extend(pixel(u, v, maskable))
+              png = b"\x89PNG\r\n\x1a\n"
+              png += chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+              png += chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+              png += chunk(b"IEND", b"")
+              with open(path, "wb") as fh:
+                  fh.write(png)
+              print(path, size)
+
+          os.makedirs("icons", exist_ok=True)
+          write_png("icons/icon-192.png", 192)
+          write_png("icons/icon-512.png", 512)
+          write_png("icons/icon-maskable-512.png", 512, maskable=True)
+          PY
+      - name: Commit generated icons
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add icons/icon-192.png icons/icon-512.png icons/icon-maskable-512.png
+          if git diff --cached --quiet; then
+            echo "Icons already up to date"
+          else
+            git commit -m "Generate PWA PNG icons"
+            git push
+          fi
