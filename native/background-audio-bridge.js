@@ -194,5 +194,42 @@
     }
   });
 
+  // YouTube plays in an iframe inside the WebView, so it cannot be handed
+  // to the native ExoPlayer like direct audio. Instead, while a YouTube
+  // track is playing, run a native foreground service (wake/wifi locks +
+  // notification) and keep the WebView resumed, so playback continues in
+  // the background / with the screen off. The page's own background
+  // watchdog then keeps resuming the iframe if it pauses while hidden.
+  var ytKeepAliveOn = false;
+  var ytKeepAliveKey = '';
+  function syncYouTubeKeepAlive() {
+    if (!plugin.startYouTubeKeepAlive || !plugin.stopYouTubeKeepAlive) return;
+    var bgEnabled = true;
+    try { if (window.backgroundPlayEnabled) bgEnabled = !!window.backgroundPlayEnabled(); } catch (e) {}
+    var playing = bgEnabled && window.engine === 'yt' && !!window.currentId &&
+      (window.ytState === 1 || window.ytState === 3 || !!window.ytWantPlay);
+    if (playing) {
+      var track = null;
+      try { track = (window.queue && window.queue[window.qi]) || null; } catch (e) {}
+      var title = (track && track.title) || document.title || 'did1 musik';
+      var artist = (track && track.artist) || 'YouTube';
+      var key = String(window.currentId) + '|' + title;
+      if (!ytKeepAliveOn || key !== ytKeepAliveKey) {
+        ytKeepAliveOn = true;
+        ytKeepAliveKey = key;
+        plugin.startYouTubeKeepAlive({ title: title, artist: artist }).catch(function () {});
+      }
+      if (document.hidden && window.ytState === 2 && window.ytPlayer && window.ytPlayer.playVideo) {
+        try { window.ytPlayer.playVideo(); } catch (e) {}
+      }
+    } else if (ytKeepAliveOn) {
+      ytKeepAliveOn = false;
+      ytKeepAliveKey = '';
+      plugin.stopYouTubeKeepAlive().catch(function () {});
+    }
+  }
+  setInterval(syncYouTubeKeepAlive, 1000);
+  document.addEventListener('visibilitychange', syncYouTubeKeepAlive);
+
   window.BackgroundAudioBridge = { plugin: plugin, isActive: function () { return active; } };
 })();
