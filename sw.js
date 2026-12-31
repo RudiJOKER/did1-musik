@@ -1,12 +1,12 @@
 // Did1 Musik PWA service worker (Brave / Chromium)
 // Caches the app shell and same-origin static assets. Cross-origin and media/range requests are
-// never intercepted, so Deezer and radio streaming keep working.
+// never intercepted, so YouTube full-song and radio streaming keep working.
 // v2: Did1 Musik logo + name (new icons, favicon) replaces Brave branding.
-const CACHE = "did1-musik-pwa-v3";
+const CACHE = "did1-musik-pwa-v4";
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/engine/deezer.js?v=1",
+  "/engine/model.js?v=2",
   "/manifest.webmanifest",
   "/favicon.ico?v=2",
   "/apple-touch-icon.png?v=2",
