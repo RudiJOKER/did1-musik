@@ -189,7 +189,7 @@
     plugin.getState().then(onNativeState).catch(function () {});
   }, 1000);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && active) {
+    if (document.hidden && !active && window.engine === 'audio' && audio && !audio.paused) { startQueue(); } if (!document.hidden && active) {
       plugin.getState().then(onNativeState).catch(function () {});
     }
   });
